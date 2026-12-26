@@ -1,0 +1,30 @@
+{
+  "name": "pi-gpt-quota",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A one-line status bar for the Pi coding agent showing remaining ChatGPT quota, local reset times, and Codex Reset forecasts with probabilities.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EarthanLuo/pi-gpt-quota.git"
+  },
+  "homepage": "https://github.com/EarthanLuo/pi-gpt-quota#readme",
+  "bugs": { "url": "https://github.com/EarthanLuo/pi-gpt-quota/issues" },
+  "keywords": [
+    "pi-package", "pi-extension", "pi-coding-agent", "chatgpt", "openai-codex",
+    "codex-reset", "quota-monitor", "rate-limits", "status-bar", "tui", "typescript"
+  ],
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": { "optional": true },
+    "@earendil-works/pi-tui": { "optional": true }
+  }
+}

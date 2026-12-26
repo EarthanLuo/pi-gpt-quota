@@ -1,0 +1,15 @@
+node_modules/
+outputs/
+coverage/
+*.log
+.env*
+.npmrc
+*.pem
+*.key
+auth.json
+credentials.json
+settings.json
+.mcp.json
+.pi/
+.codex/
+.vscode/
