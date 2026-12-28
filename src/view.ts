@@ -42,18 +42,19 @@ function odds(f: Forecast) {
 	return [f.p24 !== undefined && `24h ${f.p24}%`, f.p48 !== undefined && `48h ${f.p48}%`]
 		.filter(Boolean).join(" / ");
 }
-function prediction(f: Forecast, now: number, short: boolean) {
+function announcement(f: Forecast, now: number, short: boolean) {
 	const w = f.when;
-	if (!w || w.at <= now) return odds(f) || "待更新";
-	let time = dateTime(w.at, now, short);
-	if (w.kind === "deadline") time += short ? "前" : " 前";
-	if (w.kind === "range" && w.start) {
+	if (w && w.at <= now) return;
+	if (!w && f.commitmentScore === undefined) return;
+	let label = w ? dateTime(w.at, now, short) : "已承诺";
+	if (w?.kind === "deadline") label += short ? "前" : " 前";
+	if (w?.kind === "range" && w.start) {
 		const start = w.start <= now ? "现在" : dateTime(w.start, now, short);
 		const sameDay = new Date(w.start).toDateString() === new Date(w.at).toDateString();
-		time = `${start}–${sameDay ? clock(w.at) : time}`;
+		label = `${start}–${sameDay ? clock(w.at) : label}`;
 	}
-	if (w.probability === undefined) return time;
-	return short ? `${time} ${w.probability}%` : `${time} (${w.probability}%)`;
+	if (f.commitmentScore === undefined) return label;
+	return short ? `${label} ${f.commitmentScore}%` : `${label} (${f.commitmentScore}%)`;
 }
 
 export function statusLines(state: State, now: number, theme: Pick<Theme, "fg">, link: (text: string) => string) {
@@ -72,7 +73,8 @@ export function statusLines(state: State, now: number, theme: Pick<Theme, "fg">,
 	}).join(short ? "  " : dot) ?? dim(quota.error === LOGIN ? LOGIN : quota.error ? "额度 —" : "…");
 	const outlook = (short: boolean) => {
 		if (!forecast.data) return muted(`预测 ${forecast.error ? "—" : "…"}`);
-		return muted(`${link("预测")} ${prediction(forecast.data, now, short)}`) + dim(` ${link(forecastHost)}`);
+		const text = announcement(forecast.data, now, short) || odds(forecast.data) || "待更新";
+		return muted(`${link("预测")} ${text}`) + dim(` ${link(forecastHost)}`);
 	};
 	const label = muted("GPT");
 	const full = `${label}  ${windows(false)}`;
@@ -94,9 +96,9 @@ export function details({ quota, forecast }: State, now: number) {
 	const f = forecast.data;
 	rows.push(`额外重置预测 · ${FORECAST_SITE}${checked(f?.updatedAt ?? forecast.checkedAt)}`);
 	if (f) {
-		const when = f.when && f.when.at > now ? prediction(f, now, false) : "暂无明确时间";
+		const signal = announcement(f, now, false);
 		const model = odds(f);
-		rows.push(model ? `${when} · 模型概率 ${model}` : when);
+		rows.push([signal, (!signal || !f.when) && "暂无明确时间", model && `模型概率 ${model}`].filter(Boolean).join(" · "));
 		rows.push("预测指全局重置或新增存储重置，不保证个人额度恢复。时间均为本地时间。");
 	} else rows.push(forecast.error ?? "查询中…");
 	return rows.join("\n");

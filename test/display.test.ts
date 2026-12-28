@@ -27,7 +27,38 @@ test("weekly-only plan, local clock and a dated deadline on a separate segment",
 	assert.doesNotMatch(render(state, tomorrow.getTime())[0], /明天|06:30|84%/);
 });
 
-test("only a valid probability for the announced time is shown, including zero", () => {
+test("an undated promise takes precedence over model odds without borrowing a teased deadline", () => {
+	const data = parseForecast({
+		probabilities: { commitment_floor_percent: 93 },
+		teased_window: deadline,
+		reset_outlook: {
+			display_signal: { signal_type: "promise", window: null },
+			probabilities: { commitment_floor_percent: 83, rounded_24h: 18, rounded_48h: 33 },
+		},
+	}, now);
+	const state = { quota, forecast: { data } };
+	assert.equal(data.when, undefined);
+	assert.match(render(state)[0], /预测 已承诺 \(83%\) codex-reset\.com$/);
+	assert.match(render(state)[1], /预测 已承诺 83% codex-reset\.com$/);
+	assert.match(details(state, now), /已承诺 \(83%\) · 暂无明确时间 · 模型概率 24h 18% \/ 48h 33%/);
+});
+
+test("a stale, expired, missing or non-promise signal cannot become an undated commitment", () => {
+	const promise = { signal_type: "promise", window: null };
+	for (const display_signal of [
+		{ ...promise, at: new Date(now - 1000).toISOString() },
+		{ ...promise, window: { target_at: new Date(now).toISOString() } },
+		{ signal_type: "tease", window: null }, null,
+	]) {
+		const data = parseForecast({ reset_outlook: {
+			display_signal, last_opportunity: { at: new Date(now).toISOString() },
+			probabilities: { ...probabilities, commitment_floor_percent: 83 },
+		} }, now);
+		assert.match(render({ quota, forecast: { data } })[0], /预测 24h 22% \/ 48h 39% codex-reset\.com$/);
+	}
+});
+
+test("only a valid score for the announced time is shown, including zero", () => {
 	function line(value: unknown) {
 		const data = parseForecast({ official_signal: { window: deadline },
 			probabilities: { ...probabilities, commitment_floor_percent: value } }, now);

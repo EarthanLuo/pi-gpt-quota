@@ -5,7 +5,8 @@ export interface QuotaWindow {
 }
 
 export interface Forecast {
-	when?: { kind: "deadline" | "target" | "range"; start?: number; at: number; probability?: number };
+	when?: { kind: "deadline" | "target" | "range"; start?: number; at: number };
+	commitmentScore?: number;
 	p24?: number;
 	p48?: number;
 	updatedAt?: number;
@@ -68,16 +69,23 @@ export function parseForecast(payload: unknown, now = Date.now()): Forecast {
 	const signal = record(outlook.display_signal ?? root.official_signal);
 	const last = timestamp(record(outlook.last_opportunity).at) ?? timestamp(root.last_reset_at);
 	const sent = timestamp(signal.at);
-	// time_window and pace are historical statistics, not a scheduled reset.
-	const when = last && sent && sent <= last ? undefined : prediction(signal.window ?? root.teased_window, now);
 	const odds = record(outlook.probabilities ?? root.probabilities);
-	// Only the commitment percentage refers to the announced window, not the 24h/48h model.
-	if (when && signal.window) {
-		const source = outlook.display_signal ? odds : record(root.probabilities);
-		when.probability = percent(source.commitment_floor_percent);
+	const fulfilled = last !== undefined && sent !== undefined && sent <= last;
+	let when: Forecast["when"];
+	let commitmentScore: number | undefined;
+	if (!fulfilled) {
+		when = prediction(signal.window, now);
+		// A promise can lack timing. Never turn an expired window into an undated promise.
+		if (when || (signal.window == null && signal.signal_type === "promise")) {
+			const source = outlook.display_signal ? odds : record(root.probabilities);
+			commitmentScore = percent(source.commitment_floor_percent);
+		} else if (signal.window == null) {
+			when = prediction(root.teased_window, now);
+		}
 	}
 	return {
 		when,
+		commitmentScore,
 		p24: percent(odds.rounded_24h),
 		p48: percent(odds.rounded_48h),
 		updatedAt: timestamp(outlook.updated_at ?? root.updated_at),

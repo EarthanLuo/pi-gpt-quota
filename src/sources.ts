@@ -71,7 +71,9 @@ export async function loadForecast(signal: AbortSignal) {
 		"User-Agent": "pi-gpt-quota/0.1.0 (+https://github.com/EarthanLuo/pi-gpt-quota)",
 	}, signal);
 	const forecast = parseForecast(payload);
-	if (!forecast.when && forecast.p24 === undefined && forecast.p48 === undefined) throw new SourceError("暂无预测");
+	if (!forecast.when && forecast.commitmentScore === undefined && forecast.p24 === undefined && forecast.p48 === undefined) {
+		throw new SourceError("暂无预测");
+	}
 	if (forecast.updatedAt && Date.now() - forecast.updatedAt > 2 * 60 * 60_000) throw new SourceError("预测已过期");
 	return forecast;
 }

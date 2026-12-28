@@ -43,6 +43,15 @@ test("separate destinations: only official usage gets account headers, neither f
 	assert.equal(calls.length, 2);
 });
 
+test("a scored promise is usable even without a time window or model odds", async t => {
+	t.mock.method(globalThis, "fetch", async () => Response.json({
+		official_signal: { signal_type: "promise", window: null },
+		probabilities: { commitment_floor_percent: 83 },
+	}));
+	const forecast = await loadForecast(new AbortController().signal);
+	assert.equal(forecast.commitmentScore, 83);
+});
+
 test("no request for API keys, unrecognized tokens or proxy providers", async t => {
 	const request = t.mock.method(globalThis, "fetch", async () => { throw new Error("unexpected request"); });
 	const signal = new AbortController().signal;
