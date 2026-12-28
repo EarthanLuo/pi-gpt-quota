@@ -7,7 +7,7 @@ import { details, statusLines } from "./src/view.ts";
 const KEY = "pi-gpt-quota";
 const MINUTE = 60_000;
 
-function start(ctx: ExtensionContext) {
+function start(ctx: ExtensionContext, accountMenu: boolean) {
 	const controller = new AbortController();
 	const { signal } = controller;
 	let redraw: () => void = () => {};
@@ -23,7 +23,7 @@ function start(ctx: ExtensionContext) {
 		interval: 5 * MINUTE,
 		expires: f => [f.when?.at],
 	}, signal, () => redraw());
-	const state = () => ({ quota: quota.snapshot, forecast: forecast.snapshot });
+	const state = () => ({ quota: quota.snapshot, forecast: forecast.snapshot, accountMenu });
 
 	ctx.ui.setWidget(KEY, (tui, theme) => {
 		const link = (text: string) => getCapabilities().hyperlinks ? hyperlink(text, FORECAST_SITE) : text;
@@ -53,6 +53,7 @@ function start(ctx: ExtensionContext) {
 	const timer = setInterval(tick, 15_000);
 	timer.unref();
 	return {
+		accountChanged() { void quota.reset(); },
 		settled() { void quota.refresh(true); },
 		async show() {
 			await Promise.all([quota.refresh(true), forecast.refresh(true)]);
@@ -70,8 +71,9 @@ export default function gptQuota(pi: ExtensionAPI) {
 	let active: ReturnType<typeof start> | undefined;
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui" || /^(1|true|yes|on)$/i.test(process.env.PI_OFFLINE ?? "")) return;
-		active = start(ctx);
+		active = start(ctx, pi.getCommands().some(c => c.source === "extension" && c.name === "gpt"));
 	});
+	pi.events.on("pi-gpt-accounts:changed", () => active?.accountChanged());
 	pi.on("agent_settled", () => active?.settled());
 	pi.on("session_shutdown", () => {
 		active?.stop();

@@ -19,11 +19,12 @@ export function poll<T>(options: Options<T>, signal: AbortSignal, changed: () =>
 	let pending: Promise<void> | undefined;
 	let next = 0;
 	let notBefore = 0;
+	let generation = 0;
 
-	async function run() {
+	async function run(version: number) {
 		try {
 			const data = await options.load(signal);
-			if (signal.aborted) return;
+			if (signal.aborted || version !== generation) return;
 			const now = Date.now();
 			snapshot = { data, checkedAt: now };
 			next = now + options.interval;
@@ -31,7 +32,7 @@ export function poll<T>(options: Options<T>, signal: AbortSignal, changed: () =>
 				if (expiry && expiry > now) next = Math.min(next, expiry);
 			}
 		} catch (err) {
-			if (signal.aborted) return;
+			if (signal.aborted || version !== generation) return;
 			// Never show an old balance after logout, a reset, or a failed account switch.
 			snapshot = { error: err instanceof SourceError ? err.message : "连接失败" };
 			notBefore = Math.max(notBefore, err instanceof SourceError ? err.retryAt : 0);
@@ -42,12 +43,23 @@ export function poll<T>(options: Options<T>, signal: AbortSignal, changed: () =>
 
 	return {
 		get snapshot() { return snapshot; },
+		reset() {
+			if (signal.aborted) return;
+			generation++;
+			snapshot = {};
+			pending = undefined;
+			next = 0;
+			notBefore = 0;
+			changed();
+			return this.refresh();
+		},
 		refresh(early = false) {
 			if (pending) return pending;
 			const now = Date.now();
 			if (signal.aborted || now < notBefore || (!early && now < next)) return;
 			notBefore = now + options.minGap;
-			pending = run().finally(() => { pending = undefined; });
+			const version = generation;
+			pending = run(version).finally(() => { if (version === generation) pending = undefined; });
 			return pending;
 		},
 	};

@@ -107,5 +107,8 @@ test("forecast ranges, exact targets and an unavailable account remain distinct"
 	} } }, now);
 	const state = { quota: { error: "/login openai-codex" }, forecast: { data } };
 	assert.match(render(state)[0], /\/login openai-codex.+预测 明天 06:30–07:30/);
+	const managed = { ...state, accountMenu: true };
+	assert.match(render(managed)[0], /\/gpt.+预测 明天 06:30–07:30/);
+	assert.match(details(managed, now), /\/gpt 重新授权/);
 	assert.equal(parseForecast({ official_signal: { window: { target_at: tomorrow.toISOString() } } }, now).when?.kind, "target");
 });

@@ -4,6 +4,7 @@ import type { Snapshot } from "./poll.ts";
 import { FORECAST_SITE, LOGIN } from "./sources.ts";
 
 export interface State {
+	accountMenu?: boolean;
 	quota: Snapshot<QuotaWindow[]>;
 	forecast: Snapshot<Forecast>;
 }
@@ -70,7 +71,7 @@ export function statusLines(state: State, now: number, theme: Pick<Theme, "fg">,
 		return muted(short ? `${label} ` : `${label}${label === "周" ? "" : " "}剩余 `)
 			+ (amount === "待更新" ? dim(amount) : theme.fg(color, amount))
 			+ (reset ? dim(short ? ` ↻${reset}` : ` ↻ ${reset}`) : "");
-	}).join(short ? "  " : dot) ?? dim(quota.error === LOGIN ? LOGIN : quota.error ? "额度 —" : "…");
+	}).join(short ? "  " : dot) ?? dim(quota.error === LOGIN ? (state.accountMenu ? "/gpt" : LOGIN) : quota.error ? "额度 —" : "…");
 	const outlook = (short: boolean) => {
 		if (!forecast.data) return muted(`预测 ${forecast.error ? "—" : "…"}`);
 		const text = announcement(forecast.data, now, short) || odds(forecast.data) || "待更新";
@@ -84,7 +85,7 @@ export function statusLines(state: State, now: number, theme: Pick<Theme, "fg">,
 		amounts ? `${label} ${muted(amounts)}` : compact];
 }
 
-export function details({ quota, forecast }: State, now: number) {
+export function details({ quota, forecast, accountMenu }: State, now: number) {
 	const checked = (time?: number) => time ? ` · ${dateTime(time, now)} 更新` : "";
 	const rows = [`ChatGPT 套餐 · openai-codex${checked(quota.checkedAt)}`];
 	if (quota.data) {
@@ -92,6 +93,8 @@ export function details({ quota, forecast }: State, now: number) {
 			const reset = w.resetAt && w.resetAt > now ? ` · ${exactTime(w.resetAt)} 重置` : "";
 			rows.push(`${duration(w.seconds)}额度 · 剩余 ${remaining(w, now)}${reset}`);
 		}
+	} else if (quota.error === LOGIN && accountMenu) {
+		rows.push("请用 /gpt 重新授权或添加账号。直接 /login 会替换当前授权。");
 	} else rows.push(quota.error ?? "查询中…");
 	const f = forecast.data;
 	rows.push(`额外重置预测 · ${FORECAST_SITE}${checked(f?.updatedAt ?? forecast.checkedAt)}`);

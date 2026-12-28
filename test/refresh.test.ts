@@ -115,3 +115,34 @@ test("shutdown cancels delivery and blocks all future work", async () => {
 	assert.deepEqual(feed.snapshot, {});
 	assert.equal(feed.refresh(true), undefined);
 });
+
+test("account change clears quota and ignores late responses without touching forecast", async () => {
+	const controller = new AbortController();
+	let account = "old";
+	const waiting: Array<(value: string) => void> = [];
+	let changes = 0;
+	const quota = poll({ load: () => new Promise<string>(resolve => waiting.push(resolve)),
+		minGap: 60_000, interval: 300_000, expires: () => [] }, controller.signal, () => { changes++; });
+	let forecastCalls = 0;
+	const forecast = poll({ load: async () => ++forecastCalls, minGap: 60_000,
+		interval: 300_000, expires: () => [] }, controller.signal, () => {});
+	await forecast.refresh();
+	const first = quota.refresh();
+	waiting.shift()!(account);
+	await first;
+	assert.equal(quota.snapshot.data, "old");
+	const old = quota.reset();
+	assert.deepEqual(quota.snapshot, {});
+	account = "new";
+	const current = quota.reset();
+	waiting.pop()!(account);
+	await current;
+	waiting.shift()!("old");
+	await old;
+	assert.equal(quota.snapshot.data, "new");
+	assert.equal(forecast.snapshot.data, 1);
+	assert.equal(forecastCalls, 1);
+	assert.equal(changes, 4);
+	controller.abort();
+	assert.equal(quota.reset(), undefined);
+});
