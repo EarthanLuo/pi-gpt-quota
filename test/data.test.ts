@@ -1,53 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseForecast, parseQuota } from "../src/data.ts";
+import { parseForecast } from "../src/data.ts";
 
 const now = Date.UTC(2032, 1, 28);
 const tomorrow = "2032-02-29T08:00:00+08:00";
 const last = "2032-02-27T00:00:00Z";
 const deadline = { target_kind: "deadline", target_at: tomorrow };
 const promise = { signal_type: "promise", window: null };
-const weekly = { limit_window_seconds: 604800, used_percent: 100 };
-
-function quota(primary_window: unknown, secondary_window?: unknown, at = now) {
-	return parseQuota({ rate_limit: { primary_window, secondary_window } }, at);
-}
-
 function legacy(window: unknown, at = now) {
 	return parseForecast({ official_signal: { window } }, at).when;
 }
-
-test("quota keeps real durations and slot identity, including ties", () => {
-	assert.deepEqual(quota(weekly), [{ slot: "primary", seconds: 604800, remaining: 0 }]);
-	assert.deepEqual(quota(weekly, { limit_window_seconds: 18000, used_percent: 99.5 }), [
-		{ slot: "secondary", seconds: 18000, remaining: 0.5 },
-		{ slot: "primary", seconds: 604800, remaining: 0 },
-	]);
-	assert.deepEqual(quota(weekly, { ...weekly, used_percent: 0 }).map(w => [w.slot, w.remaining]), [
-		["primary", 0], ["secondary", 100],
-	]);
-	for (const invalid of [0, -1, 1.5, Infinity, "604800"]) {
-		assert.deepEqual(quota({ ...weekly, limit_window_seconds: invalid }), []);
-	}
-	for (const invalid of [null, -1, 101, "0", NaN]) assert.deepEqual(quota({ ...weekly, used_percent: invalid }), []);
-	assert.deepEqual(parseQuota({ additional_rate_limits: [{ rate_limit: { primary_window: weekly } }] }, now), []);
-});
-
-test("quota prefers a valid absolute reset even when past, otherwise marks valid relative resets", () => {
-	const past = quota({ ...weekly, reset_at: now / 1000 - 1, reset_after_seconds: 3600 })[0];
-	assert.equal(past.resetAt, now - 1000);
-	assert.equal(past.estimated, undefined);
-	for (const reset_at of [null, now, now / 1000 + 0.5, "1961625600", 0, Infinity]) {
-		const fallback = quota({ ...weekly, reset_at, reset_after_seconds: 0 })[0];
-		assert.equal(fallback.resetAt, now);
-		assert.equal(fallback.estimated, true);
-	}
-	assert.equal(quota({ ...weekly, reset_after_seconds: 604800 })[0].resetAt, now + 604800_000);
-	for (const delay of [-1, 0.5, 604801, "0", Infinity, NaN]) {
-		assert.equal(quota({ ...weekly, reset_after_seconds: delay })[0].resetAt, undefined);
-	}
-	assert.equal(quota({ ...weekly, reset_after_seconds: 1 }, undefined, 8.64e15)[0].resetAt, undefined);
-});
 
 test("forecast dates must be real ISO dates with a timezone; epoch zero is valid", () => {
 	assert.deepEqual(legacy(deadline), { kind: "deadline", at: Date.UTC(2032, 1, 29) });
@@ -114,13 +76,17 @@ test("timestamps stay attached to their content; a newer envelope cannot freshen
 	assert.equal(parseForecast({ ...source, updated_at: "2032-02-30T00:00:00Z" }, now).invalidUpdate, true);
 });
 
-test("future or unverifiable signal dates keep only independent odds; absurd resets fall back to relative", () => {
+test("future or unverifiable signal dates keep only independent odds", () => {
 	for (const [at, previous] of [[tomorrow, last], [last, "bad"], ["bad", undefined]]) {
 		const payload = { reset_outlook: { display_signal: { ...promise, at }, last_opportunity: { at: previous },
 			probabilities: { rounded_24h: 0, commitment_floor_percent: 85 } } };
 		assert.deepEqual(parseForecast(payload, now), { p24: 0 });
 	}
-	const [w] = quota({ ...weekly, reset_at: now / 1000 + 400 * 86400, reset_after_seconds: 120 });
-	assert.equal(w.resetAt, now + 120_000);
-	assert.equal(w.estimated, true);
+});
+
+test("malformed or irrelevant payloads do not become forecast evidence", () => {
+	for (const value of [null, [], "text", { time_window: { start_hour: 4 }, pace: { days: 6 } },
+		{ probabilities: { rounded_24h: "0", rounded_48h: -1, commitment_floor_percent: 101 } }]) {
+		assert.deepEqual(parseForecast(value, now), {});
+	}
 });

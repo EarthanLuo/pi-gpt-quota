@@ -6,7 +6,8 @@ export default function fixture(pi) {
 	const start = realTime();
 	let elapsed = 0;
 	pi.on("session_start", (event, ctx) => {
-		if (ctx.mode !== "tui" || pi.getCommands().filter(c => c.name === "quota").length !== 1) log("invalid");
+		const commands = pi.getCommands().filter(c => c.source === "extension").map(c => c.name).sort();
+		if (ctx.mode !== "tui" || commands.join() !== "advance-fixture,quota") log("invalid");
 		log(event.reason);
 		if (event.reason === "startup" || event.reason === "reload") delete process.env.PI_OFFLINE;
 		else process.env.PI_OFFLINE = "1";
@@ -21,5 +22,9 @@ export default function fixture(pi) {
 		process.env.PI_OFFLINE = "1";
 		log(`shutdown-${event.reason}`);
 	});
-	pi.registerCommand("advance-fixture", { handler: async () => { elapsed = 70_000; log("advanced"); } });
+	pi.registerCommand("advance-fixture", { handler: async () => {
+		elapsed = 70_000;
+		pi.events.emit("pi-gpt-accounts:changed", undefined); // Unobserved legacy signal, not a companion plugin.
+		log("advanced");
+	} });
 }

@@ -1,8 +1,8 @@
 {
   "name": "pi-gpt-quota",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Monitor ChatGPT plan quota in Pi, with local reset times and separately labeled community forecasts.",
+  "description": "View unofficial Codex Reset community forecasts below the Pi editor.",
   "engines": { "node": ">=22.19.0" },
   "license": "MIT",
   "repository": {
@@ -12,8 +12,8 @@
   "homepage": "https://github.com/EarthanLuo/pi-gpt-quota#readme",
   "bugs": { "url": "https://github.com/EarthanLuo/pi-gpt-quota/issues" },
   "keywords": [
-    "pi-package", "pi-extension", "pi-coding-agent", "chatgpt", "openai-codex",
-    "codex-reset", "quota-monitor", "rate-limits", "status-bar", "tui", "typescript"
+    "pi-package", "pi-extension", "pi-coding-agent", "codex",
+    "codex-reset", "community-forecast", "rate-limits", "widget", "tui", "typescript"
   ],
   "type": "module",
   "pi": { "extensions": ["./index.ts"] },

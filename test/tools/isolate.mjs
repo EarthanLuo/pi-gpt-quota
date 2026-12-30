@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { credential, now, sample, usage, outlook } from "../fixtures.ts";
+import { now, sample, outlook } from "../fixtures.ts";
 
 const env = process.env, root = dirname(process.cwd()), home = join(root, "home"), agent = join(home, "agent");
 assert.match(basename(root), /^quota-[\w-]+$/);
@@ -55,16 +55,15 @@ const sdk = await import(pathToFileURL(join(dirname(process.argv[1]), "index.js"
 assert.equal(sdk.VERSION, "1.12.0");
 assert.equal(sdk.getAgentDir(), agent);
 // Set after Pi captures the original fetch; its HTTP dispatcher preserves this override.
-let personal = 0;
+let forecasts = 0;
 globalThis.fetch = async (url, options) => {
 	const headers = new Headers(options?.headers);
-	if (env.PI_OFFLINE || options?.redirect !== "error" || options?.credentials !== "omit") deny();
-	if (url === usage) {
-		if (headers.get("authorization") !== `Bearer ${credential().access}` || headers.get("chatgpt-account-id") !== "synthetic") deny();
-		log("quota");
-		if (++personal === 2) return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
-	} else if (url === outlook && [...headers.keys()].join() === "accept,user-agent") log("forecast");
-	else deny();
+	if (env.PI_OFFLINE || url !== outlook || options?.method !== "GET" || options.redirect !== "error" ||
+		options.credentials !== "omit" || [...headers.keys()].join() !== "accept,user-agent" ||
+		headers.get("accept") !== "application/json" || headers.get("user-agent") !==
+			"pi-gpt-quota/0.3.0 (+https://github.com/EarthanLuo/pi-gpt-quota)" || options.body != null) deny();
+	log("forecast");
+	if (++forecasts === 2) return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
 	return sample(url);
 };
 // CLI still starts offline. Only the test session hook can expose the fake transport.

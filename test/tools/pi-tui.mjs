@@ -5,11 +5,10 @@ import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, parse } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { credential, provider } from "../fixtures.ts";
 import { capture, screen } from "./capture.mjs";
 
 const repo = dirname(dirname(import.meta.dirname)), cli = process.argv[2];
-const baseline = process.argv.includes("--before"), shots = new Map();
+const shots = new Map();
 const require = createRequire(import.meta.url);
 const enter = "\r", down = "\x1b[B", esc = "\x1b";
 let proc, exit, step = "preflight";
@@ -33,8 +32,7 @@ async function run() {
 		TERM: "xterm-256color", COLORTERM: "truecolor", PI_TRUE_COLOR: "1", PI_HYPERLINKS: "0",
 	};
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({ theme: "dark", quietStartup: true,
-		defaultProvider: provider, defaultModel: "gpt-5.6-luna", enableAnalytics: false }));
-	writeFileSync(join(agent, "auth.json"), JSON.stringify({ [provider]: credential() }));
+		enableAnalytics: false }));
 	const events = join(root, "events");
 	writeFileSync(events, "");
 	const log = () => readFileSync(events, "utf8").trim().split("\n");
@@ -48,8 +46,8 @@ async function run() {
 		proc = pty.spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "--import",
 			pathToFileURL(join(import.meta.dirname, "isolate.mjs")).href, cli, "--offline", "--no-approve", "--no-session",
 			"--no-context-files", "--no-skills", "--no-mcp", "--no-prompt-templates", "--no-themes", "--no-builtin-tools",
-			"--no-extensions", "-e", join(import.meta.dirname, "session.mjs"), "-e", join(baseline ? join(repo, "outputs/baseline") : repo, "index.ts"),
-			"--agent-dir", agent, "--session-dir", sessions, "--model", `${provider}/gpt-5.6-luna`],
+			"--no-extensions", "-e", join(import.meta.dirname, "session.mjs"), "-e", join(repo, "index.ts"),
+			"--agent-dir", agent, "--session-dir", sessions],
 			{ name: env.TERM, env, cwd, cols: term.cols, rows: term.rows, useConpty: true });
 	} finally { threads.Worker = Worker; }
 	proc.onExit(e => { exit = e; });
@@ -63,8 +61,6 @@ async function run() {
 			if (exit) break;
 			await wait(40);
 		}
-		console.error("Visible markers", ["GPT", "8%", "68%", "Forecast", "Loading", "Rate limited", "Login required", "Timed out", "Offline", "failed", "unavailable", "Expired", "OK", "Reloaded"].filter(marker => shows(new RegExp(marker))));
-		console.error("Observed counts", ["isolated", "startup", "quota", "forecast", "advanced", "reload"].map(count));
 		throw new Error("Assertion failed");
 	}
 	async function keys(...parts) {
@@ -73,59 +69,69 @@ async function run() {
 	function shot(name, from, to) {
 		if (process.argv.includes("--capture")) shots.set(name, capture(term, from, to));
 	}
-	const full = /^GPT.*8%.*68%.*06:30.*84/;
-	await until("initial widget", () => count("isolated") && count("startup") && shows(full));
-	shot(baseline ? "before" : "widget", full);
-	if (!baseline) {
-		await keys("/advance-fixture", enter);
-		await until("time change", () => count("advanced"));
-		await keys("/quota refresh", enter);
-		const menu = /^GPT Quota/;
-		await until("root", () => shows(menu) && shows(/Refresh/));
-		shot("menu", menu, /Exit/);
-		await keys(enter);
-		await until("personal cache", () => shows(/openai-codex/) && shows(/2031-01-04/));
-		await keys(esc, down, enter);
-		await until("community cache", () => shows(/Commitment score/) && shows(/Model probability/) && shows(/39%/));
-		shot("forecast", /^Community forecast/, /Esc Back/);
-		await keys(esc, esc);
-		term.resize(32, 18); proc.resize(32, 18);
-		await until("narrow widget", () => shows(/^GPT.*8%.*68%$/));
-		shot("narrow", /^GPT.*8%.*68%$/);
-		await keys("/quota", enter);
-		await until("narrow menu", () => shows(menu) && shows(/Refresh/));
-		await keys(down, down, enter);
-		await until("refresh targets", () => shows(/Personal only/));
-		assert.equal(count("quota") + count("forecast"), 2);
-		await keys(enter);
-		await until("rate limit", () => shows(/^GPT.*Rate limited/));
-		await keys(esc, esc);
-		assert.equal(count("quota"), 2);
-		assert.equal(count("forecast"), 1);
-		term.resize(80, 28); proc.resize(80, 28);
-		await until("independent forecast", () => shows(/^GPT.*Rate limited.*Forecast/));
-		shot("limited", /^GPT.*Rate limited.*Forecast/);
-		await keys("/reload", enter);
-		await until("reload", () => count("shutdown-reload") === 1 && count("reload") === 1 && shows(/^GPT.*8%.*68%/));
-		assert.equal(count("quota"), 3);
-		assert.equal(count("forecast"), 2);
-		await keys("/new", enter);
-		await until("new session", () => count("shutdown-new") === 1 && count("new") === 1);
-		await keys("/quota", enter);
-		await until("offline menu", () => shows(menu) && shows(/offline/i));
-		await keys(esc);
-	}
-	await keys("\x04");
+	const full = /^Community forecast by tomorrow 06:30 signal 84\/100 · codex-reset\.com$/;
+	const rootMenu = /^Codex Reset · Local cache$/;
+	const narrow = /^Forecast by tmrw 06:30$/;
+	const limited = /^Forecast: Rate limited · codex-reset\.com$/;
+	await until("initial widget", () => count("isolated") === 1 && count("startup") === 1 && shows(full));
+	shot("widget", full);
+	assert.equal(count("forecast"), 1);
+	await keys("/advance-fixture");
+	await until("widget below editor", () => {
+		const lines = screen(term);
+		const edit = lines.findIndex(row => row === "/advance-fixture");
+		return edit >= 0 && lines.findIndex(row => full.test(row)) > edit;
+	});
+	await keys(enter);
+	await until("synthetic activity", () => count("advanced") === 1);
+	await keys("/quota refresh", enter);
+	await until("root with arguments", () => shows(rootMenu) && shows(/^→ Community forecast.*OK$/) && shows(/^Refresh$/));
+	assert.ok(!shows(/Personal quota|Both sources|Personal only|Community only/));
+	shot("menu", rootMenu, /Esc Exit$/);
+	await keys(enter);
+	await until("cached forecast details", () => shows(/Source · codex-reset\.com/) && shows(/Commitment score/) && shows(/Model probability.*39%/));
+	shot("forecast", /^Community forecast · OK$/, /Esc Back/);
+	await keys(esc, esc);
+	assert.equal(count("forecast"), 1);
+	term.resize(32, 18); proc.resize(32, 18);
+	await until("32-column widget", () => shows(narrow));
+	shot("narrow", narrow);
+	await keys("/quota", enter);
+	await until("32-column root", () => shows(rootMenu) && shows(/^Refresh$/));
+	await keys(enter);
+	await until("32-column details", () => shows(/^Community forecast$/) && shows(/Source · codex-reset/));
+	await keys(down, esc, down, enter);
+	await until("32-column confirmation", () => shows(/^→ Refresh forecast$/));
+	assert.equal(count("forecast"), 1);
+	await keys(enter);
+	await until("HTTP 429", () => count("forecast") === 2 && shows(/^Forecast: Rate limited$/));
+	await keys(enter);
+	await until("manual retry blocked", () => shows(/cooling down/));
+	assert.equal(count("forecast"), 2);
+	await keys(esc, esc);
+	term.resize(80, 28); proc.resize(80, 28);
+	await until("80-column failure with attribution", () => shows(limited));
+	shot("limited", limited);
+	await keys("/quota", enter, enter);
+	await until("HTTP status details", () => shows(/Response status · HTTP 429/) && shows(/Manual retry after/));
+	await keys(esc, esc, "/reload", enter);
+	await until("reload", () => count("shutdown-reload") === 1 && count("reload") === 1 && shows(full));
+	assert.equal(count("forecast"), 3);
+	await keys("/new", enter);
+	await until("new session", () => count("shutdown-new") === 1 && count("new") === 1);
+	await keys("/quota", enter);
+	await until("offline root", () => shows(/^Codex Reset · Offline$/) && shows(/Community forecast.*Offline/));
+	assert.ok(!shows(full));
+	await keys(down, enter, enter);
+	await until("offline confirmation disabled", () => shows(/Offline mode: cannot refresh/));
+	await keys(esc, esc, "\x04");
 	await until("quit", () => !!exit);
 	assert.equal(exit.exitCode, 0);
 	assert.equal(count("shutdown-quit"), 1);
-	assert.equal(count("quota") + count("forecast"), baseline ? 2 : 5);
-	for (const [name, image] of shots) {
-		mkdirSync(join(repo, "asserts"), { recursive: true });
-		writeFileSync(join(repo, "asserts", `${name}.png`), image);
-	}
+	assert.equal(count("forecast"), 3);
+	for (const [name, image] of shots) writeFileSync(join(repo, "asserts", `${name}.png`), image);
 	term.dispose();
-	console.log("Pi 1.12.0 ConPTY OK:", log().join(", "), "captures:", shots.size);
+	console.log(`Pi 1.12.0 ConPTY passed: 112/32/80 columns, 3 forecast requests, no unexpected I/O, ${shots.size} captures.`);
 }
 try { await run(); }
 catch {

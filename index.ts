@@ -13,16 +13,13 @@ function bestEffort(effect?: () => void) {
 	try { effect?.(); } catch { /* The UI may already be gone. */ }
 }
 
-function start(pi: ExtensionAPI, ctx: ExtensionContext) {
+function start(ctx: ExtensionContext) {
 	let redraw: (() => void) | undefined;
-	let unsubscribe: (() => void) | undefined;
-	const accountMenu = pi.getCommands().some(c => c.source === "extension" && c.name === "gpt");
-	const feeds = monitor(ctx, accountMenu, () => { bestEffort(redraw); bestEffort(dialog.update); });
-	const dialog = menu(ctx, feeds);
+	const forecast = monitor(ctx, () => { bestEffort(redraw); bestEffort(dialog.update); });
+	const dialog = menu(ctx, forecast);
 	const mounted = online();
 	function stop() {
-		feeds.stop();
-		bestEffort(unsubscribe);
+		forecast.stop();
 		bestEffort(dialog.stop);
 		redraw = undefined;
 		if (mounted) bestEffort(() => ctx.ui.setWidget(KEY, undefined));
@@ -33,7 +30,7 @@ function start(pi: ExtensionAPI, ctx: ExtensionContext) {
 			let cached: string[] | undefined;
 			let columns = 0;
 			function line(width: number) {
-				const choices = statusLines(feeds.state(), Date.now(), theme, link);
+				const choices = statusLines(forecast.state(), Date.now(), theme, link);
 				const best = choices.find(text => visibleWidth(text) + 1 <= width);
 				return best ? ` ${best}` : width >= 6 ? "/quota" : width ? "…" : "";
 			}
@@ -53,15 +50,14 @@ function start(pi: ExtensionAPI, ctx: ExtensionContext) {
 				},
 			};
 		}, { placement: "belowEditor" });
-		unsubscribe = pi.events.on("pi-gpt-accounts:changed", () => feeds.accountChanged());
-		feeds.start();
+		forecast.start();
 	}
 	try { if (mounted) mount(); }
 	catch {
 		stop();
-		throw new Error("Unable to start the GPT quota widget.");
+		throw new Error("Unable to start the community forecast widget.");
 	}
-	return { open: dialog.open, settled: feeds.settled, stop };
+	return { open: dialog.open, stop };
 }
 
 export default function gptQuota(pi: ExtensionAPI) {
@@ -74,14 +70,11 @@ export default function gptQuota(pi: ExtensionAPI) {
 	}
 	pi.on("session_start", (_event, ctx) => {
 		stop();
-		if (interactive(ctx)) active = start(pi, ctx);
-	});
-	pi.on("agent_settled", (_, ctx) => {
-		if (interactive(ctx) && ctx.model?.provider === "openai-codex") active?.settled();
+		if (interactive(ctx)) active = start(ctx);
 	});
 	pi.on("session_shutdown", stop);
 	pi.registerCommand("quota", {
-		description: "View personal quota, community forecast, or manually refresh",
+		description: "View the cached community forecast or request a refresh",
 		async handler(_args, ctx) {
 			if (interactive(ctx)) await active?.open();
 		},

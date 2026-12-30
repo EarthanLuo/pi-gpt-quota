@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] — local
+
+### Changed
+
+- **Breaking:** personal quota now lives in `pi-gpt-accounts` 0.3.0 under `/gpt` → **Personal quota**. Update both packages together if installed to avoid duplicate personal requests.
+- Forecast only: the package remains `pi-gpt-quota`, with one `/quota` command and one widget below the editor. The root offers **Community forecast** and **Refresh**; browsing and previewing refresh are cache-only.
+- Retain anonymous Codex Reset refreshes, source attribution, distinct timing/score/odds, bounded requests, offline mode, rate limits and narrow layouts.
+
+### Removed
+
+- Personal quota queries, credential resolution, account integration, model and conversation triggers, and all personal state and UI. No account plugin required, and account switches have no effect. No persisted data needs migrating.
+
 ## [0.2.0]
 
 ### Changed
