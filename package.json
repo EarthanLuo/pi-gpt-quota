@@ -1,8 +1,9 @@
 {
   "name": "pi-gpt-quota",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "A one-line status bar for the Pi coding agent showing remaining ChatGPT quota, local reset times, and Codex Reset forecasts with probabilities.",
+  "description": "Monitor ChatGPT plan quota in Pi, with local reset times and separately labeled community forecasts.",
+  "engines": { "node": ">=22.19.0" },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -17,7 +18,7 @@
   "type": "module",
   "pi": { "extensions": ["./index.ts"] },
   "scripts": {
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --import ./test/offline.mjs --test test/*.test.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

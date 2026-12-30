@@ -1,0 +1,13 @@
+# Design principles
+
+The monitor answers two questions: **what did the signed-in plan report, and what is the community predicting?** Neither answer authorizes an action. In a conflict, prefer privacy and an honest unknown over a more complete-looking display.
+
+1. **Monitor, do not manage.** No account picker, model routing, redemption, task scheduling, model tool or dependency on another checkout. The optional companion emits a payload-free invalidation; it cannot provide credentials or choose the destination.
+2. **One owner per lifetime.** A TUI session owns the alarm, views and subscription. Each feed owns one job and one memory snapshot. Identity changes retire only personal state. Server cooldowns belong to the destination within that session, not to a displayed balance. Nothing is reconstructed from chat history.
+3. **One policy per operation.** Manual, scheduled, reset, retry and settle triggers use the same eligibility check. A login transition or account event invalidates first. Only the transport interprets HTTP and Pi auth; only the parser interprets wire data.
+4. **Check at use.** Require the interactive parent, respect offline mode, and validate the effective provider before and after auth resolution. Fixed request builders, independent headers, no redirects, bounded bodies. A recognizable token shape is a consistency check, not signature verification or a sandbox.
+5. **Browse before requesting.** `/quota` always starts at the same root. Keep cached details and explicit refresh separate. Enter drills down; Esc never starts work. Do not wait for the slower source to show the faster result.
+6. **Inspect without replay.** Display the last trigger, observed outcome, cache times, change indicator and next eligible activity. Simulate only on supplied copies with an explicit clock. No second log, transcript snapshots, live replay or inspector integration.
+7. **Preserve meaning across views.** A valid zero, a missing value, a deadline, a model probability and a commitment score are different. A reset boundary invalidates the old window, never creates a full allowance. Narrow layouts drop whole segments, not digits or qualifiers.
+8. **Give work an end.** No heartbeat. One alarm chooses the next useful transition. Each source joins concurrent work, backs off and has a deadline. Retiring a job revokes permission to deliver even if host work cannot immediately stop.
+9. **Verify the negative case.** Count requests, inspect real terminal cells, hold old results across account changes and test teardown. A successful synthetic integration is not a statement about a live service.

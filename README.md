@@ -1,46 +1,76 @@
 # pi-gpt-quota
 
-在 [Pi](https://pi.dev/) 输入框下方，用一行显示 ChatGPT 套餐剩余额度、常规重置时间和额外重置预测。不替换原生页脚，不写入对话。
+**See what is left of your ChatGPT plan below Pi's editor and when it resets. Use `/quota` to inspect details without sending another request.**
 
-```text
-GPT  周剩余 68% ↻ 01/04 09:15  ·  预测 明天 06:30 前 (84%) codex-reset.com
-```
+For example, suppose a long task is coming up and only 8% of the 5-hour allowance remains, with 68% of the weekly allowance left. Check `↻ 14:20` first: it is the regular reset time of the personal short window. The `Forecast by tmrw 06:30` on the right is a community forecast; do not plan personal capacity from it.
 
-*示例数据均为虚构。预测来源 / Forecast data: [codex-reset.com](https://codex-reset.com/).*
+![Pi widget below the editor: 5h 8%, week 68%, with Forecast and signal 84/100 labeled separately](asserts/widget.png)
 
-## 安装 · Quick start
+The screenshot is from a real interactive terminal on Windows 10 x64, Node 22.24.0, Pi 1.12.0, with the dark theme. The account, network responses and clock are synthetic data. The interface is in English; it does not replace Pi's footer or write quota data into the conversation.
+
+**Before going online:** an interactive main session queries both sources automatically at startup. Personal quota sends the Codex OAuth authorization and account ID only to the official ChatGPT address. The community site [codex-reset.com](https://codex-reset.com/) receives separate anonymous requests, even when you are signed out. The site can still see your IP address, request time and fixed client identifier. It does not receive account details, credentials, quota, project or conversation content. Pi may refresh OAuth authorization while resolving it. To avoid these requests, start with `pi --offline` or do not load this extension.
+
+## First run
+
+Use Pi in an interactive terminal; the tested version above is recommended. No extra runtime dependencies are required, and the account-management extension is optional.
+
+From this repository root, load the working copy in one of these ways:
 
 ```sh
+pi -e ./index.ts    # One session
+pi install .        # Persistent local installation (choose one)
+```
+
+If this directory is already loaded through `packages`, do not install it again. Run `/reload` in an open Pi session to load local updates. Remote versions include these changes only after the maintainer pushes them; the two commands below are alternatives that fetch the GitHub version rather than the unpublished local changes:
+
+```sh
+pi -e git:github.com/EarthanLuo/pi-gpt-quota
 pi install git:github.com/EarthanLuo/pi-gpt-quota
 ```
 
-在已打开的 Pi 中运行 `/reload`。如果尚未登录，运行 `/login openai-codex`，选择同一个 ChatGPT 账号和工作区。输入 `/quota` 查看详情。已使用 Pi 1.12.0 验证，无需额外安装运行时依赖。
+1. If you see `Login required`, use Pi's `/login openai-codex`. If you manage accounts with `pi-gpt-accounts`, prefer `/gpt` so a direct login does not replace the active authorization. You can manually refresh personal quota after signing in.
+2. Enter `/quota` and select `Personal quota`. You should see the remaining percentage and reset time for each window, the latest request reason and the next automatic query time. Press Esc to go back one level, then Esc again to exit.
+3. When you need fresh data, choose `Refresh` → `Personal only`, `Community only` or `Both sources`. The two sources return independently. Esc only leaves the screen; it does not cancel a refresh that has already started.
 
-**English:** This Pi extension shows the remaining ChatGPT plan quota and its reset time alongside a separate community forecast. The interface is in Chinese. Sign in with `/login openai-codex`, then use `/reload` in a running session. `/quota` refreshes the data and shows details. The forecast service receives no credentials, usage figures or chat content. Forecasts are not guaranteed account resets.
+![Quota menu: Personal quota is selected by default, followed by Community forecast and Refresh](asserts/menu.png)
 
-## 如何读这一行
+`/quota` is the only command, and it always starts at the root menu even when arguments are supplied. Use ↑↓ to move or scroll through details and Enter to confirm. Opening, browsing and closing the menu do not send requests; already scheduled background updates still run.
 
-- **剩余 / ↻**：Pi 的 `openai-codex` 登录账号的 ChatGPT 套餐剩余比例及常规重置时间，按系统本地时间显示。仅展示接口实际返回的窗口，例如只有周额度时不补 5h。不是 API 余额、当前对话的上下文余量或单独分配给 Pi 的应用额度。
-- **预测**：[codex-reset.com](https://codex-reset.com/) 的全局或新增存储重置预测，不保证你的账号会恢复额度。有明确时间时优先显示时间，「前」表示截止时间。网站识别到明确承诺但未提供时间窗口时，显示 `已承诺 (83%)`。括号内是网站的[承诺信号评分](https://codex-reset.com/forecast-method)，不是模型概率；网站未提供评分时不补。没有可显示的时间或承诺评分时，显示 24h / 48h 模型概率。用 `/quota` 可同时查看两者。支持终端超链接时可点击「预测」。
-- **窄窗口**：优先保留个人额度，放不下的内容用 `/quota` 查看。额度不足时仅改变百分比颜色。`—` 表示查询暂不可用，`待更新` 表示原窗口已到期，尚未拿到新数据。
+## Which numbers can you use?
 
-## 账号与刷新
+- **Personal quota** comes from the ChatGPT plan of Pi's built-in `openai-codex` provider, not API credits, model context room or the exclusive allowance of one model. Changing the chat model does not change the queried plan. Only valid windows returned by the service are shown; weekly plans do not get an invented 5h window. Compact rows show local time to the minute; details include the date, seconds and UTC offset. A `~` before a time means it was estimated from relative seconds.
+- **Community forecast** is not an OpenAI announcement. `by` marks a forecast deadline, and ranges and exact target times are shown separately. `signal 84/100` describes only the signal strength recognized by the site; it is **not an 84% probability of reset**. `24h 22% / 48h 39%` are the site's model probabilities for a global or added-storage reset; they do not guarantee recovery of personal quota. Missing dates, scores or probabilities are not filled in.
 
-`openai` 和 `openai-codex` 是两份授权，插件不会替你匹配账号或切换模型。切换模型后仍展示 Codex 登录对应的套餐。也可以在终端执行 `pi auth login openai-codex` 完成登录。
+![Community forecast details: Forecast deadline, Commitment score, 24h and 48h Model probability, source update time and local query time](asserts/forecast.png)
 
-`/quota` 请求刷新，查看两个来源的更新时间、预测说明或失败原因。启动后自动查询，个人额度每 3 分钟、对话结束及窗口到期时刷新，预测每 5 分钟及预测时间到达时刷新。请求合并并节流（个人 15 秒、预测 60 秒），遇到限流遵守 `Retry-After`。可选的账号切换插件发出不含账号或凭据的 `pi-gpt-accounts:changed` 事件时，立即清除旧个人额度并用当前登录刷新；预测不受影响。
+Narrow terminals prioritize personal quota, then reset times. Use `/quota` for anything that does not fit; enlarge the window if it is too narrow to operate safely.
 
-## 数据与隐私
+![A 32-column terminal still shows both the short-window and weekly remaining percentages](asserts/narrow.png)
 
-仅在交互 TUI 运行，`--offline`、RPC、JSON 和打印模式不主动查询。账号授权由 Pi 管理。只读请求：
+## When does it refresh?
 
-- `https://chatgpt.com/backend-api/wham/usage`：仅向该固定地址发送 Codex OAuth 授权和账号 ID。该接口可能随服务调整。
-- [Data: codex-reset.com](https://codex-reset.com/) 的 [公开预测 API](https://codex-reset.com/api/forecast)：独立匿名 GET，不附带账号、额度、凭据、对话或项目内容。
+| Source | Normal automatic interval | Additional triggers | Normal minimum gap |
+| --- | --- | --- | --- |
+| Personal quota | 5 minutes | Window expiry; Codex conversation end at least 60 seconds after the last request; account invalidation notice | 15 seconds |
+| Community forecast | 15 minutes | Forecast window end, or a known source age of 2 hours | 60 seconds |
 
-两个请求都拒绝跟随重定向。插件不持久化凭据、响应或额度，不兑换重置券。一个来源不可用不会影响另一个。提交问题时，请使用虚构数据复现，不要附上凭据、原始响应或未脱敏截图。
+Concurrent requests from the same source are merged; manual refresh also respects cooldown and server `Retry-After`. When an account change is observed, old values are cleared and old queries cancelled, consecutive notifications are briefly coalesced before querying the new account, and server backoff is preserved. Without the account plugin, the authorization file is not watched, so an external switch may only be noticed at the next query. To check immediately, choose `Refresh` → `Personal only`.
 
-## 开发与许可
+- **Loading… / Refreshing…**: waiting for a result; cache that has not expired may remain visible. **Pending**: the original window ended; this does not mean quota has recovered.
+- **Expired / Age unknown**: expired numbers are hidden; a missing source timestamp is not replaced with the local read time. Cache lives only in the current session; local freshness limits are 10 minutes for personal quota and 30 minutes for community forecasts.
+- **Rate limited / Connection failed / Timed out / Service unavailable**: inspect the HTTP status or retry time in details. A failure clears that source's old values and never substitutes 0% or 100%. Transient failures back off automatically; login-required and unsupported endpoints pause automatic queries.
 
-在源码目录运行 `npm test` 执行离线测试，或用 `pi -e .` 临时加载。测试使用虚构数据，不需要真实账号。
+![When the personal endpoint is rate limited, Quota shows Rate limited and Forecast remains independently visible](asserts/limited.png)
 
-代码采用 [MIT 许可证](LICENSE)。第三方预测数据遵循 [Codex Reset 的使用与署名要求](https://codex-reset.com/developers)。本项目与 OpenAI 及 Codex Reset 无隶属关系。
+<details>
+<summary>Data addresses, runtime scope and troubleshooting</summary>
+
+Read-only GET requests: `https://chatgpt.com/backend-api/wham/usage` and the [Codex Reset public forecast API](https://codex-reset.com/api/forecast). Neither follows redirects or sends cookies. The official address is not a stability guarantee; API changes may produce `No data` or `Invalid response`. An `openai` sign-in is not `openai-codex`; custom providers, proxy base URLs and API keys are not used for personal queries.
+
+The extension does not store credentials, responses, quota history or logs, does not switch accounts and does not claim or redeem resets. RPC, JSON, print, subagent and offline sessions do not start monitoring. Reloading, switching sessions and exiting clear monitoring state. When reporting issues, provide only synthetic reproductions and never attach real credentials, responses or unmasked screenshots.
+
+</details>
+
+[Design principles](PHILOSOPHY.md) · [Development and measured comparison](DEVELOPMENT.md) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/EarthanLuo/pi-gpt-quota/issues) · [MIT](LICENSE)
+
+Forecast data source: [codex-reset.com](https://codex-reset.com/) · [Forecast method](https://codex-reset.com/forecast-method) · [Usage and attribution requirements](https://codex-reset.com/developers). This project is not affiliated with OpenAI or Codex Reset.

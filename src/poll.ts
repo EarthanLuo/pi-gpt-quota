@@ -1,66 +1,96 @@
+import { decide, failure, invalidate, manualAt, nextAt, rebase, success, type Policy, type Snapshot, type Trigger } from "./policy.ts";
 import { SourceError } from "./sources.ts";
 
-export interface Snapshot<T> {
-	data?: T;
-	checkedAt?: number;
-	error?: string;
-}
+// One source owns one slot. Job identity, not AbortSignal cooperation, controls delivery.
+type Load<T> = (signal: AbortSignal, bind: (scope: string) => void) => Promise<T>;
+export function poll<T>(policy: Policy<T>, load: Load<T>, changed: () => void) {
+	let snapshot: Snapshot<T> = { next: { at: 0, reason: "startup" } };
+	let stopped = false;
+	let scope: string | undefined;
+	let active: { controller: AbortController; timeout: NodeJS.Timeout } | undefined;
 
-interface Options<T> {
-	load: (signal: AbortSignal) => Promise<T>;
-	interval: number;
-	minGap: number;
-	expires: (data: T) => (number | undefined)[];
-}
+	let offset = Date.now() - performance.now();
+	function align(now: number) {
+		const current = now - performance.now();
+		if (Math.abs(current - offset) < 1000) return false;
+		snapshot = rebase(snapshot, Math.round(current - offset));
+		offset = current;
+		if (snapshot.next) snapshot.next.at = Math.max(snapshot.next.at, manualAt({ ...snapshot, retryDate: undefined }, policy));
+		return true;
+	}
 
-// Each source has its own clock and in-flight request: a slow forecast never blocks the quota row.
-export function poll<T>(options: Options<T>, signal: AbortSignal, changed: () => void) {
-	let snapshot: Snapshot<T> = {};
-	let pending: Promise<void> | undefined;
-	let next = 0;
-	let notBefore = 0;
-	let generation = 0;
+	function cancel() {
+		const job = active;
+		active = undefined;
+		if (!job) return;
+		clearTimeout(job.timeout);
+		job.controller.abort();
+	}
 
-	async function run(version: number) {
-		try {
-			const data = await options.load(signal);
-			if (signal.aborted || version !== generation) return;
-			const now = Date.now();
-			snapshot = { data, checkedAt: now };
-			next = now + options.interval;
-			for (const expiry of options.expires(data)) {
-				if (expiry && expiry > now) next = Math.min(next, expiry);
-			}
-		} catch (err) {
-			if (signal.aborted || version !== generation) return;
-			// Never show an old balance after logout, a reset, or a failed account switch.
-			snapshot = { error: err instanceof SourceError ? err.message : "连接失败" };
-			notBefore = Math.max(notBefore, err instanceof SourceError ? err.retryAt : 0);
-			next = Date.now() + 60_000;
+	function refresh(reason: Trigger) {
+		if (stopped) return "skip";
+		const at = Date.now();
+		const clockChanged = align(at);
+		const decision = decide(snapshot, policy, at, reason);
+		if (decision !== "started") {
+			if (clockChanged) changed();
+			return decision;
 		}
+		const controller = new AbortController();
+		function finish(result: { data: T } | { error: unknown }) {
+			if (active?.controller !== controller) return;
+			clearTimeout(active.timeout);
+			active = undefined;
+			const now = Date.now();
+			align(now);
+			if ("data" in result) snapshot = success(snapshot, policy, result.data, now);
+			else {
+				const { code, retryAt, status, absolute } = result.error instanceof SourceError ? result.error : new SourceError("network");
+				snapshot = failure(snapshot, policy, { code, retryAt, status, absolute }, now);
+			}
+			changed();
+		}
+		const timeout = setTimeout(() => {
+			const error = new SourceError("timeout");
+			controller.abort(error);
+			finish({ error });
+		}, 10_000).unref();
+		active = { controller, timeout };
+		snapshot = { ...snapshot, loading: true, attempt: { reason, at }, next: undefined };
 		changed();
+		// Bound the entire operation, even if Pi's non-cancellable auth resolution is slow.
+		function bind(key: string) {
+			if (active?.controller !== controller || key === scope) return;
+			scope = key;
+			if (snapshot.data === undefined) return;
+			snapshot = { attempt: snapshot.attempt, loading: true };
+			changed();
+		}
+		try {
+			void load(controller.signal, bind).then(data => finish({ data }), error => finish({ error }));
+		} catch (error) { finish({ error }); }
+		return decision;
 	}
 
 	return {
 		get snapshot() { return snapshot; },
+		refresh,
+		due(now: number) {
+			if (stopped) return;
+			align(now);
+			if (snapshot.next && now >= nextAt(snapshot)) refresh(snapshot.next.reason);
+		},
 		reset() {
-			if (signal.aborted) return;
-			generation++;
-			snapshot = {};
-			pending = undefined;
-			next = 0;
-			notBefore = 0;
-			changed();
-			return this.refresh();
-		},
-		refresh(early = false) {
-			if (pending) return pending;
+			if (stopped) return;
+			cancel();
+			scope = undefined;
 			const now = Date.now();
-			if (signal.aborted || now < notBefore || (!early && now < next)) return;
-			notBefore = now + options.minGap;
-			const version = generation;
-			pending = run(version).finally(() => { if (version === generation) pending = undefined; });
-			return pending;
+			align(now);
+			const next = invalidate(snapshot, now);
+			if (next === snapshot) return;
+			snapshot = next;
+			changed();
 		},
+		stop() { stopped = true; cancel(); scope = undefined; snapshot = {}; },
 	};
 }

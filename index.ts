@@ -1,89 +1,89 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getCapabilities, hyperlink, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { poll } from "./src/poll.ts";
-import { FORECAST_SITE, loadForecast, loadQuota } from "./src/sources.ts";
-import { details, statusLines } from "./src/view.ts";
+import { getCapabilities, hyperlink, visibleWidth } from "@earendil-works/pi-tui";
+import { child, interactive, online } from "./src/access.ts";
+import { menu } from "./src/menu.ts";
+import { monitor } from "./src/monitor.ts";
+import { FORECAST_SITE } from "./src/sources.ts";
+import { statusLines } from "./src/view.ts";
 
 const KEY = "pi-gpt-quota";
-const MINUTE = 60_000;
 
-function start(ctx: ExtensionContext, accountMenu: boolean) {
-	const controller = new AbortController();
-	const { signal } = controller;
-	let redraw: () => void = () => {};
-	const quota = poll({
-		load: signal => loadQuota(ctx.modelRegistry, signal),
-		minGap: 15_000,
-		interval: 3 * MINUTE,
-		expires: windows => windows.map(w => w.resetAt),
-	}, signal, () => redraw());
-	const forecast = poll({
-		load: loadForecast,
-		minGap: MINUTE,
-		interval: 5 * MINUTE,
-		expires: f => [f.when?.at],
-	}, signal, () => redraw());
-	const state = () => ({ quota: quota.snapshot, forecast: forecast.snapshot, accountMenu });
+// A host teardown or broken renderer must not strand the other resources or reject a background job.
+function bestEffort(effect?: () => void) {
+	try { effect?.(); } catch { /* The UI may already be gone. */ }
+}
 
-	ctx.ui.setWidget(KEY, (tui, theme) => {
-		const link = (text: string) => getCapabilities().hyperlinks ? hyperlink(text, FORECAST_SITE) : text;
-		let cached: string[] | undefined;
-		let columns = 0;
-		const invalidate = () => { cached = undefined; };
-		redraw = () => { invalidate(); tui.requestRender(); };
-		return {
-			invalidate,
-			render(width) {
-				if (cached && columns === width) return cached;
-				columns = width;
-				const choices = statusLines(state(), Date.now(), theme, link);
-				const line = choices.find(text => visibleWidth(text) + 1 <= width) ?? choices.at(-1)!;
-				cached = [truncateToWidth(` ${line}`, width)];
-				return cached;
-			},
-		};
-	}, { placement: "belowEditor" });
-
-	function tick() {
-		void quota.refresh();
-		void forecast.refresh();
-		redraw(); // Also retire elapsed reset times and update date labels across midnight.
+function start(pi: ExtensionAPI, ctx: ExtensionContext) {
+	let redraw: (() => void) | undefined;
+	let unsubscribe: (() => void) | undefined;
+	const accountMenu = pi.getCommands().some(c => c.source === "extension" && c.name === "gpt");
+	const feeds = monitor(ctx, accountMenu, () => { bestEffort(redraw); bestEffort(dialog.update); });
+	const dialog = menu(ctx, feeds);
+	const mounted = online();
+	function stop() {
+		feeds.stop();
+		bestEffort(unsubscribe);
+		bestEffort(dialog.stop);
+		redraw = undefined;
+		if (mounted) bestEffort(() => ctx.ui.setWidget(KEY, undefined));
 	}
-	tick();
-	const timer = setInterval(tick, 15_000);
-	timer.unref();
-	return {
-		accountChanged() { void quota.reset(); },
-		settled() { void quota.refresh(true); },
-		async show() {
-			await Promise.all([quota.refresh(true), forecast.refresh(true)]);
-			if (!signal.aborted) ctx.ui.notify(details(state(), Date.now()), "info");
-		},
-		stop() {
-			controller.abort();
-			clearInterval(timer);
-			ctx.ui.setWidget(KEY, undefined);
-		},
-	};
+	function mount() {
+		ctx.ui.setWidget(KEY, (tui, theme) => {
+			const link = (text: string) => getCapabilities().hyperlinks ? hyperlink(text, FORECAST_SITE) : text;
+			let cached: string[] | undefined;
+			let columns = 0;
+			function line(width: number) {
+				const choices = statusLines(feeds.state(), Date.now(), theme, link);
+				const best = choices.find(text => visibleWidth(text) + 1 <= width);
+				return best ? ` ${best}` : width >= 6 ? "/quota" : width ? "…" : "";
+			}
+			redraw = () => {
+				if (!cached) return; // Pi will draw the initial or invalidated frame.
+				const text = line(columns);
+				if (cached[0] === text) return;
+				cached = [text];
+				tui.requestRender();
+			};
+			return {
+				invalidate() { cached = undefined; },
+				render(width) {
+					if (cached && columns === width) return cached;
+					columns = width;
+					return cached = [line(width)];
+				},
+			};
+		}, { placement: "belowEditor" });
+		unsubscribe = pi.events.on("pi-gpt-accounts:changed", () => feeds.accountChanged());
+		feeds.start();
+	}
+	try { if (mounted) mount(); }
+	catch {
+		stop();
+		throw new Error("Unable to start the GPT quota widget.");
+	}
+	return { open: dialog.open, settled: feeds.settled, stop };
 }
 
 export default function gptQuota(pi: ExtensionAPI) {
+	if (child()) return;
 	let active: ReturnType<typeof start> | undefined;
-	pi.on("session_start", (_event, ctx) => {
-		if (ctx.mode !== "tui" || /^(1|true|yes|on)$/i.test(process.env.PI_OFFLINE ?? "")) return;
-		active = start(ctx, pi.getCommands().some(c => c.source === "extension" && c.name === "gpt"));
-	});
-	pi.events.on("pi-gpt-accounts:changed", () => active?.accountChanged());
-	pi.on("agent_settled", () => active?.settled());
-	pi.on("session_shutdown", () => {
-		active?.stop();
+	function stop() {
+		const old = active;
 		active = undefined;
+		old?.stop();
+	}
+	pi.on("session_start", (_event, ctx) => {
+		stop();
+		if (interactive(ctx)) active = start(pi, ctx);
 	});
+	pi.on("agent_settled", (_, ctx) => {
+		if (interactive(ctx) && ctx.model?.provider === "openai-codex") active?.settled();
+	});
+	pi.on("session_shutdown", stop);
 	pi.registerCommand("quota", {
-		description: "刷新并查看 GPT 套餐剩余额度、重置时间和 Codex Reset 预测",
+		description: "View personal quota, community forecast, or manually refresh",
 		async handler(_args, ctx) {
-			if (active) await active.show();
-			else if (ctx.mode === "tui") ctx.ui.notify("离线模式下不查询额度和预测。", "info");
+			if (interactive(ctx)) await active?.open();
 		},
 	});
 }
